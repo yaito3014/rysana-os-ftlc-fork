@@ -7223,9 +7223,12 @@ bool Parser::deduce_impl(TemplateDef* td, Vec<Expr*>& args, Vec<TArg>& out, Dedu
     for (usize i = 0; i < td->params.size() && i < explicit_n; ++i)
         if (const TParamDef& p = td->params[i]; !p.is_pack && (p.is_template ? !out[i].tt() : out[i].tt() && !out[i].ty))
             return false;
+    // Instantiating a constructor adds it to its class, where later conversions find it.
+    bool ctor_checked = td->is_ctor && td->owner && td->constraints();
+    if (ctor_checked && !check_constraints_impl(td, out, why)) return false;
     if (!td->guide_ret && !(td->is_ctor && !td->owner) && signature_may_fail(td, &out) && !instantiate_func(td, out)) return false;
     if (why) why->kind = DeduceWhy::None;
-    return !td->constraints() || check_constraints_impl(td, out, why);
+    return !td->constraints() || ctor_checked || check_constraints_impl(td, out, why);
 }
 
 bool Parser::deduce_call_args(TemplateDef* td, Vec<Expr*>& args, Vec<TArg>& out, TBound& bound, u64 given_bits,
