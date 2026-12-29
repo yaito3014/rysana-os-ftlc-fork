@@ -4135,6 +4135,25 @@ bool Parser::builtin_call_name(StringView name) {
     return std::binary_search(std::begin(exact), std::end(exact), name);
 }
 
+bool Parser::adl_replaces_builtin(u32 sym) {
+    if (!cxx() || in_runtime() || peek(1).kind != Tok::LParen || sym >= table_.size()) return false;
+    StringView name = interner().name(sym);
+    if (name.starts_with("_") || name.starts_with("va_") || name == "assert" || name == "offsetof") return false;
+    if (none_of(table_[sym], [](const Entry& e) {
+            return !e.rt && e.depth == 0 && (e.kind == EntryKind::Func || e.kind == EntryKind::Template);
+        }))
+        return false;
+    usize at = pos_, n_temps = temps_.size();
+    Vec<Expr*> a;
+    bool own = softly([&] {
+        next();
+        a = parse_args();
+        return adl_adds_own(sym, a);
+    });
+    back_out(at, n_temps);
+    return own;
+}
+
 Expr* Parser::builtin_call(StringView name, SrcLoc loc) {
     auto user_defined = [&](u32 sym) {
         const Entry* e = lookup(sym);

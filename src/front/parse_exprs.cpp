@@ -3275,7 +3275,7 @@ Expr* Parser::primary_c_ident() {
         if (after == Tok::Lt) return nullptr;
         if (e->rt && !in_runtime() && rename_pos_ != pos_) [[unlikely]]
             c_undeclared_library_function(static_cast<Func*>(e->p), loc);
-        if (after == Tok::LParen && builtin_name(sym)) {
+        if (after == Tok::LParen && builtin_name(sym) && !adl_replaces_builtin(sym)) {
             builtin_std_ = false;
             Expr* b = builtin_call(interner().name(sym), loc);
             builtin_std_ = false;
@@ -4627,7 +4627,8 @@ Expr* Parser::primary_full() {
                 return false;
             });
         };
-        Expr* b = builtin_name(id.sym) && (!ns_lib || builtin_std_) && !(peek(1).kind == Tok::LParen && adl_own())
+        Expr* b = builtin_name(id.sym) && (!ns_lib || builtin_std_)
+                && !(peek(1).kind == Tok::LParen && (adl_own() || (adl && adl_replaces_builtin(id.sym))))
             ? builtin_call(name, loc)
             : nullptr;
         builtin_std_ = false;

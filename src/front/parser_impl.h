@@ -5101,6 +5101,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     Expr* c_atomic(StringView name, SrcLoc loc);
     Expr* builtin_call(StringView name, SrcLoc loc);
     static bool builtin_call_name(StringView name);
+    bool adl_replaces_builtin(u32 sym);
     Expr* std_move_call(bool fwd, bool adl, SrcLoc loc);
     struct MoveSyntax {
         bool fwd;
