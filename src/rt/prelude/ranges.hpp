@@ -98,7 +98,7 @@ constexpr void __ranges_swap(A&& a, B&& b) noexcept(__ftl_rswap_nx<A, B>()) {
   using X = remove_reference_t<A>;
   if constexpr (is_array_v<X> && is_array_v<remove_reference_t<B>> && !requires { __ftl_own_swap(a, b); })
     for (size_t i = 0; i < extent_v<X>; ++i) __ranges_swap(a[i], b[i]);
-  else if constexpr (requires { swap(static_cast<A&&>(a), static_cast<B&&>(b)); }) swap(static_cast<A&&>(a), static_cast<B&&>(b));
+  else if constexpr (!is_pointer_v<X> && requires { swap(static_cast<A&&>(a), static_cast<B&&>(b)); }) swap(static_cast<A&&>(a), static_cast<B&&>(b));
   else std::swap(a, b);
 }
 template <class I, class S> requires bidirectional_iterator<I> constexpr I __ranges_prev(I i, iter_difference_t<I> n, S bound) { __ranges_advance(i, -n, bound); return i; }

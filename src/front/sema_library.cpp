@@ -2085,8 +2085,8 @@ Func* Parser::swap_specialization(Type* t) {
 }
 
 bool Parser::own_swap(Type* t) {
-    if (!cxx() || !t->is_class() || !t->sd) return false;
-    if (swap_specialization(t)) return true;
+    if (!cxx() || !(t->is_class() ? t->sd != nullptr : t->is_enum || t->kind == TypeKind::Ptr)) return false;
+    if (t->is_class() && swap_specialization(t)) return true;
     Vec<Expr*> a{lvalue_of(t), lvalue_of(t)};
     Vec<Func*> cands;
     adl_cands(interner().intern("swap"), a, nullptr, nullptr, cands);
@@ -3894,9 +3894,33 @@ Expr* Parser::swap_expand(Vec<Expr*>& a, bool own_only, bool std_named, SrcLoc l
                 if (ok) return call_func(fi, std::move(a), loc);
             }
         }
-    if (cxx() && (!std_named || std_const) && ty->is_class() && a.size() == 2) {
-        Vec<Func*> cands;
+    bool adl_type = ty->is_class()
+        || (!std_named && (ty->is_enum || (!own_only && (ty->kind == TypeKind::Ptr || ty->kind == TypeKind::Array))));
+    if (cxx() && (!std_named || std_const) && adl_type && a.size() == 2) {
+        bool lib_viable = !(ty->is_class() && ty->sd && ty->sd->user_class)
+            || (trait_value("is_move_constructible", {ty}) && trait_value("is_move_assignable", {ty}));
+        Vec<Func*> cands, matches;
         adl_cands(sym, a, nullptr, nullptr, cands);
+        if (auto it = deleted_fns_.find(sym); !std_const && it != deleted_fns_.end()) {
+            const Vec<u32>& assoc = adl_set(a).nss;
+            for (Func* d : it->second) {
+                if (d->cls || !contains(assoc, ns_effective(d->ns)) || d->ty->params.size() != 2) continue;
+                bool same = true;
+                for (usize i = 0; i < 2; ++i) {
+                    Type* pt = d->ty->params[i];
+                    same &= pt->kind == TypeKind::Ref && same_type(pt->base, a[i]->ty);
+                }
+                if (same) {
+                    diag_kind(DiagKind::DeletedFunction);
+                    fatal(loc, "call to deleted function 'swap'");
+                }
+            }
+        }
+        if (!lib_viable && !std_named && !own_only) {
+            for (Func* f : cands)
+                if (!f->runtime && !deleted_specs_.contains(f) && !contains(matches, f)) matches.push_back(f);
+            if (!matches.empty()) return call_func(pick_overload(matches, a, loc, "function", sym), std::move(a), loc);
+        }
         auto specialized = [&](Func* f) {
             TemplateDef* td = f->inst_of;
             Type* pat = td ? td->pattern : nullptr;
@@ -3904,7 +3928,8 @@ Expr* Parser::swap_expand(Vec<Expr*>& a, bool own_only, bool std_named, SrcLoc l
             bool constrained = !td->runtime && (td->head_req_pos || td->trailing_req_pos);
             for (const TParamDef& p : td->params) constrained |= p.constraint_pos != 0;
             auto lv = [](Expr* e) { return e->is_lvalue() && !e->xvalue; };
-            if (!constrained && !unevaluated() && soft_depth == 0 && !obj_const(x) && lv(x) && lv(y)) return false;
+            if (ty->is_class() && !constrained && !unevaluated() && soft_depth == 0 && !obj_const(x) && lv(x) && lv(y))
+                return false;
             for (usize i = pat->params.size() - 2; i < pat->params.size(); ++i) {
                 Type* pt = pat->params[i];
                 if (pt->kind != TypeKind::Ref || !pt->base || (pt->base->kind == TypeKind::TParam && !constrained)) return false;
@@ -3927,24 +3952,11 @@ Expr* Parser::swap_expand(Vec<Expr*>& a, bool own_only, bool std_named, SrcLoc l
                     && (pt->rref || (pointee(pt)->cv & Type::cv_const) || (a[i]->is_lvalue() && !a[i]->xvalue))
                     && ((pointee(pt)->cv & Type::cv_const) || !((a[i]->ty->cv & Type::cv_const) || obj_const(a[i]))));
             }
-            if (same) return call_func(f, std::move(a), loc);
+            if (same && !contains(matches, f)) matches.push_back(f);
         }
-        if (auto it = deleted_fns_.find(sym); it != deleted_fns_.end()) {
-            Type* ot = ty;
-            while (ot->sd && ot->sd->outer) ot = ot->sd->outer;
-            u32 cns = ot->sd ? ns_effective(ot->sd->ns) : 0;
-            for (Func* d : it->second) {
-                if (d->cls || ns_effective(d->ns) != cns || d->ty->params.size() != 2) continue;
-                bool same = true;
-                for (usize i = 0; i < 2; ++i) {
-                    Type* pt = d->ty->params[i];
-                    same &= pt->kind == TypeKind::Ref && same_type(pt->base, a[i]->ty);
-                }
-                if (same) {
-                    diag_kind(DiagKind::DeletedFunction);
-                    fatal(loc, "call to deleted function 'swap'");
-                }
-            }
+        if (!matches.empty()) {
+            Func* f = matches.size() == 1 ? matches[0] : pick_overload(matches, a, loc, "function", sym);
+            return call_func(f, std::move(a), loc);
         }
     }
     if (own_only) fatal(loc, "no swap function of the arguments' namespaces takes these types");
@@ -4007,8 +4019,9 @@ Expr* Parser::swap_expand(Vec<Expr*>& a, bool own_only, bool std_named, SrcLoc l
     }
     if (cxx() && ty->kind == TypeKind::Array && a.size() == 2 && same_type(ty, y->ty)) {
         Type* et = ty->elem();
-        if (et->is_struct() && (!trivial_copy_type(et) || own_swap(et) || special_templates(et) || unevaluated()
-                               || holds_virtual_base(et)))
+        if (own_swap(et)
+            || (et->is_struct()
+                && (!trivial_copy_type(et) || special_templates(et) || unevaluated() || holds_virtual_base(et))))
             return lib_call("__ftl_swap_arr", std::move(a), loc);
     }
     Var* px = new_temp(ptr(ty), loc);
