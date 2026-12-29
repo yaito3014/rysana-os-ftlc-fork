@@ -4154,6 +4154,8 @@ Expr* Parser::primary_full() {
                     temp_dtor(tmp);
                     return comma(c, var_ref(tmp, loc));
                 }
+                if (cxx() && is(Tok::LBrace) && ty->kind == TypeKind::Array)
+                    return array_prvalue(ty, initializer(), loc);
                 if (cxx() && is(Tok::LBrace) && ty->is_scalar()) {
                     return scalar_list_cast(ty, initializer(), loc);
                 }
