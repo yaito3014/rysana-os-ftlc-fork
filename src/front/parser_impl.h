@@ -1874,6 +1874,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     Vec<StructDef*> defining_;
     Vec<StructDef*> instantiating_;
     Vec<TemplateDef*> patterns_building_;
+    bool requires_operand() const { return requires_fn_ && fn_ == requires_fn_; }
     bool unevaluated() const { return decltype_depth_ || (no_odr_use_fn_ && no_odr_use_fn_ == fn_); }
     UnorderedSet<StructDef*> provisional_;
     void relayout_users(StructDef* done);
@@ -4807,8 +4808,9 @@ class Parser : TokenCursor, ParseState, SoftState {
         Func* caller = nullptr;
     } elem_copy_use_;
     [[noreturn]] void elem_copy_error(Type* cls);
-    Type* deleted_copy_in(Type* t, bool construct, bool* via, int depth = 0);
-    UnorderedMap<const Type*, Type*> del_copy_memo_[2];
+    Type* deleted_copy_in(Type* t, bool construct, bool* via, int depth = 0, bool declared = false);
+    bool undone_elem_copy(Type* et, Expr* src = nullptr);
+    UnorderedMap<const Type*, Type*> del_copy_memo_[4];
     [[gnu::noinline]] void check_elem_copy(const Expr* src, bool construct);
     int copy_kind(Type* elem);
     u32 vec_off(HookId f) { return layout_off(HookId::vec_layout, f); }
@@ -5014,6 +5016,7 @@ class Parser : TokenCursor, ParseState, SoftState {
         if (cxx() && val->kind != ExprKind::InitList
             && ((et->is_class() && val->ty->is_class() && val->ty->sd == et->sd)
                 || (et->is_vector() && val->is_lvalue() && same_type(Types::unqual(val->ty), et)))) {
+            if (undone_elem_copy(et, val)) return r;
             Var* ps = new_temp(ptr(et), loc);
             Expr* setp = assign(var_ref(ps, loc), addr_of(materialize(val)));
             Expr* fill = call(

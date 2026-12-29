@@ -1235,10 +1235,13 @@ bool Parser::needs_elem_helper(Type* et) {
     return false;
 }
 
-Type* Parser::deleted_copy_in(Type* t, bool construct, bool* via, int depth) {
+// With declared, a container of elements that cannot be copied has a copy constructor and a copy assignment, as in the
+// standard: only their bodies need the elements' copy.
+Type* Parser::deleted_copy_in(Type* t, bool construct, bool* via, int depth, bool declared) {
     while (t->kind == TypeKind::Array) t = t->base;
     if (t->kind != TypeKind::Struct || depth > 8) return nullptr;
     if (t->is_vector()) {
+        if (declared) return nullptr;
         Type* d = deleted_copy_in(t->base, construct, via, depth + 1);
         if (d) *via = true;
         return d;
@@ -1250,7 +1253,8 @@ Type* Parser::deleted_copy_in(Type* t, bool construct, bool* via, int depth) {
     if (!construct && sd->user_class && !has_user_copy_ops(t) && implicit_assign_deleted(t, false)) return t;
     if (lib_tuple_like(t)) {
         for (const Field& f : sd->fields)
-            if (Type* d = f.ty->kind == TypeKind::Ref ? nullptr : deleted_copy_in(f.ty, construct, via, depth + 1)) {
+            if (Type* d = f.ty->kind == TypeKind::Ref ? nullptr
+                                                      : deleted_copy_in(f.ty, construct, via, depth + 1, declared)) {
                 *via = true;
                 return d;
             }
@@ -1261,13 +1265,13 @@ Type* Parser::deleted_copy_in(Type* t, bool construct, bool* via, int depth) {
             "multiset", "unordered_map", "unordered_multimap", "unordered_set", "unordered_multiset", "optional",
             "variant"};
         StringView n = interner().name(sd->tmpl->name);
-        if (!contains(elementwise, n)) return nullptr;
+        if (!contains(elementwise, n) || (declared && n != "optional" && n != "variant")) return nullptr;
         bool c = construct || !(n == "list" || n == "deque" || n == "optional" || n == "variant");
         static const u32 sym_alloc = interner().intern("allocator_type");
         Type* alloc = nested_or_base(sd, sym_alloc);
         for (const auto& [sym, a] : sd->bindings)
             if (a.ty && !a.ty->pack && !(alloc && same_type(a.ty, alloc)))
-                if (Type* d = deleted_copy_in(a.ty, c, via, depth + 1)) {
+                if (Type* d = deleted_copy_in(a.ty, c, via, depth + 1, declared)) {
                     *via = true;
                     return d;
                 }
@@ -1275,26 +1279,39 @@ Type* Parser::deleted_copy_in(Type* t, bool construct, bool* via, int depth) {
     }
     if (!sd->user_class || has_user_copy_ops(t)) return nullptr;
     for (const BaseSpec& b : sd->bases)
-        if (Type* d = deleted_copy_in(b.ty, construct, via, depth + 1)) return d;
+        if (Type* d = deleted_copy_in(b.ty, construct, via, depth + 1, declared)) return d;
     for (const Field& f : sd->fields)
         if (!f.variant && f.ty)
-            if (Type* d = deleted_copy_in(f.ty, construct, via, depth + 1)) return d;
+            if (Type* d = deleted_copy_in(f.ty, construct, via, depth + 1, declared)) return d;
     return nullptr;
+}
+
+// Whether an unevaluated operand calls a vector member that would copy an element et (from src, or from another vector)
+// that cannot be copied. The error is in the member's body, which the operand does not use.
+bool Parser::undone_elem_copy(Type* et, Expr* src) {
+    if (!cxx() || !(requires_operand() || unevaluated())) return false;
+    if (src && (!same_type(Types::unqual(et), Types::unqual(unref(src->ty))) || (is_rvalue(src) && !obj_const(src))))
+        return false;
+    bool via = false;
+    if (!deleted_copy_in(et, true, &via)) return false;
+    ++not_noexcept_;
+    return true;
 }
 
 [[gnu::noinline]] void Parser::check_elem_copy(const Expr* src, bool construct) {
     if (in_runtime() || !src->ty->is_struct() || !lvalue_like(src) || src->xvalue || in_template_code()
         || is_move_source(src) || unevaluated())
         return;
-    auto& memo = del_copy_memo_[construct];
+    bool declared = requires_operand();
+    auto& memo = del_copy_memo_[construct + 2 * declared];
     auto it = memo.find(src->ty);
     if (it == memo.end()) {
         bool via = false;
-        Type* d = deleted_copy_in(src->ty, construct, &via);
+        Type* d = deleted_copy_in(src->ty, construct, &via, 0, declared);
         it = memo.emplace(src->ty, via ? d : nullptr).first;
     } else if (verify_memos()) [[unlikely]] {
         bool via = false;
-        Type* d = deleted_copy_in(src->ty, construct, &via);
+        Type* d = deleted_copy_in(src->ty, construct, &via, 0, declared);
         if ((via ? d : nullptr) != it->second) fatal(src->loc, "internal: stale element copy memo");
     }
     Type* d = it->second;
@@ -1917,6 +1934,8 @@ Expr* Parser::vector_method(Expr* v, StringView name, Vec<Expr*>& args, SrcLoc l
             binary(ExprKind::Sub, vec_size(deref(var_ref(pv, loc), loc)), int_lit(1, int_type), loc), loc
         );
     };
+    if ((name == "push_back" || name == "emplace_back") && args.size() == 1 && undone_elem_copy(et, args[0]))
+        return name == "push_back" ? cast(int_lit(0, int_type, loc), void_type) : index(v, int_lit(0, int_type), loc);
     if (name == "emplace_back" && cxx() && !emplacing_ && fn_) {
         Var* pv = new_temp(ptr(v->ty), loc);
         Expr* set = assign(var_ref(pv, loc), addr_of(v));
@@ -2054,6 +2073,7 @@ Expr* Parser::vec_construct_from(Expr* ve, Expr* src, SrcLoc loc) {
         }
         return seq;
     }
+    if (undone_elem_copy(vt->base)) return cast(int_lit(0, int_type, loc), void_type);
     Var* ps = new_temp(ptr(vt), loc);
     Expr* seq = assign(var_ref(ps, loc), addr_of(materialize(src)));
     Expr* sv = un(ExprKind::Deref, vt, var_ref(ps, loc));
