@@ -192,6 +192,7 @@ void Parser::use(Func* f) {
 
 bool Parser::is_base_of(Type* base, Type* derived, u32* offset) {
     if (!derived || !base || !derived->is_class() || !base->is_class()) return false;
+    if (derived->sd != base->sd) complete_grown(derived);
     if (derived->sd->complete && !(base_name_bits(derived->sd) & class_name_bit(base->sd))) return false;
     if (nv_base_offset(base, derived, offset)) return true;
     for (const VBase& v : derived->sd->vbases) {
