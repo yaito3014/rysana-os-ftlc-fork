@@ -58,6 +58,14 @@ struct compare_three_way {
   using is_transparent = void;
   template <class A, class B> requires(!is_array_v<A> && !is_array_v<B>) auto operator()(const A& a, const B& b) const { return a <=> b; }
 };
+template <class T, class U> requires(__builtin_ftl_cxx26())
+inline constexpr strong_ordering type_order_v = __builtin_ftl_type_order(T, U);
+template <class T, class U> requires(__builtin_ftl_cxx26()) struct type_order {
+  static constexpr strong_ordering value = __builtin_ftl_type_order(T, U);
+  using value_type = strong_ordering;
+  constexpr operator value_type() const noexcept { return value; }
+  constexpr value_type operator()() const noexcept { return value; }
+};
 template <class F> inline auto __ftl_total_key(F d) {
   using I = conditional_t<sizeof(F) == 2, short, conditional_t<sizeof(F) == 4, int, conditional_t<sizeof(F) == 8, long, __int128>>>;
   I i;

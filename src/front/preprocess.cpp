@@ -2203,6 +2203,7 @@ struct Preprocessor {
                 int_macro("__cpp_lib_constrained_equality", 202403, true);
                 int_macro("__cpp_lib_saturation_arithmetic", 202603, true);
                 int_macro("__cpp_lib_tuple_like", 202311, true);
+                int_macro("__cpp_lib_type_order", 202506, true);
             } else {
                 int_macro("__cpp_lib_tuple_like", 202207, true);
             }

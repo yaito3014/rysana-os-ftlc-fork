@@ -8618,6 +8618,16 @@ String Parser::mangle(Type* t) {
     return s.bad || i != plain.size() ? plain : r;
 }
 
+// The mangled names order the types that several files can name; the keys, which tell apart the types that share one,
+// can depend on the file.
+int Parser::type_order(Type* a, Type* b) {
+    if (same_type_exact(a, b)) return 0;
+    String x = mangle(a), y = mangle(b);
+    if (x == y) x = type_key(a), y = type_key(b);
+    if (x == y) fatal(peek().loc(), "internal: no order between '{}' and '{}'", Types::display(a), Types::display(b));
+    return x < y ? -1 : 1;
+}
+
 Expr* Parser::ref_cast_check(Expr* r, Type* target, SrcLoc loc) {
     Var* rp = new_temp(ptr(target), loc);
     Expr* set = assign(var_ref(rp, loc), r);

@@ -5168,7 +5168,7 @@ Type* Parser::instantiate_class(TemplateDef* td, Vec<TArg> args) {
                               "remove_const", "remove_volatile", "remove_cvref", "remove_reference", "remove_pointer",
                               "remove_extent", "remove_all_extents", "add_pointer", "add_const", "add_volatile",
                               "add_cv", "add_lvalue_reference", "add_rvalue_reference", "decay", "__ftl_decay",
-                              "__ftl_add_ptr", "__ftl_add_lref", "__ftl_add_rref"}) {
+                              "__ftl_add_ptr", "__ftl_add_lref", "__ftl_add_rref", "type_order"}) {
             r.insert(interner().intern(n));
             r.insert(interner().intern(String(n) + "_t"));
         }

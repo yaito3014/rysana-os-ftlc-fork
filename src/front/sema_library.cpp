@@ -4380,6 +4380,16 @@ Expr* Parser::builtin_call(StringView name, SrcLoc loc) {
         expect(Tok::RParen);
         return vec_convert(v, to, loc);
     }
+    if (name == "__builtin_ftl_type_order" && peek(1).kind == Tok::LParen) {
+        next(), next();
+        Override lazy(in_type_arg_, true);
+        Type* a = type_name();
+        expect(Tok::Comma);
+        Type* b = type_name();
+        expect(Tok::RParen);
+        if (is_dependent(a) || is_dependent(b)) return dependent_value_ref(loc);
+        return int_lit(type_order(a, b), ordering_type(0), loc);
+    }
     if (nullary("__builtin_ftl_optimizing")) return int_lit(lex_options.optimize ? 1 : 0, bool_type, loc);
     if (nullary("__builtin_ftl_cxx26")) return int_lit(lex_options.cxx26 ? 1 : 0, bool_type, loc);
     if (nullary("__builtin_ftl_stack_protector")) return int_lit(stack_protector, int_type, loc);
