@@ -4905,7 +4905,13 @@ class Parser : TokenCursor, ParseState, SoftState {
             : assign(d, s);
     }
     Expr* vector_init(Var* v, Vec<Expr*>& args, Expr* init, SrcLoc loc) {
-        return vector_init_at([&] { return var_ref(v, loc); }, v->ty, args, init, loc);
+        Override under_construction(v->is_const, false);
+        auto ref = [&] {
+            Expr* e = var_ref(v, loc);
+            e->ty = Types::unqual(e->ty);
+            return e;
+        };
+        return vector_init_at(ref, Types::unqual(v->ty), args, init, loc);
     }
     template <class Ref> Expr* vector_init_at(Ref vref, Type* vt, Vec<Expr*>& args, Expr* init, SrcLoc loc) {
         Expr* ve = vref();
