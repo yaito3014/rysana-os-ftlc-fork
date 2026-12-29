@@ -5177,10 +5177,7 @@ Type* Parser::instantiate_class(TemplateDef* td, Vec<TArg> args) {
     }();
     if (td->runtime && (!lazy_insts_.empty() || !nested_pending_.empty()) && !lazy_args.contains(td->name)
         && !lib_instance_waits(td, args) && !(td->is_class && lazy_mark(td) == 2))
-        for (const TArg& a : args) {
-            const Type* t = a.ty && (a.ty->kind == TypeKind::Ref || a.ty->kind == TypeKind::Ptr) ? a.ty->base : a.ty;
-            complete_lazy(t);
-        }
+        for (const TArg& a : args) complete_lazy(a.ty);
     if (!args.empty() && args[0].ty && is_vector_template(td))
         if (Type* t = vector_instance(td, args)) return t;
     if (!args.empty() && args[0].ty && td->runtime && is_hook(td->name, HookId::lib_basic_string))
