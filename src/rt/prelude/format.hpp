@@ -1002,11 +1002,12 @@ template <class T, unsigned long N> constexpr bool __ftl_span_ar<array<T, N>> = 
 template <class T> constexpr unsigned long __ftl_span_x = (unsigned long)-1;
 template <class T, unsigned long N> constexpr unsigned long __ftl_span_x<array<T, N>> = N;
 template <class R> using __ftl_span_bt = decltype(std::begin(declval<R&>()));
+template <class T> inline constexpr bool __ranges_enable_borrowed_range = !is_const_v<T> && requires { typename T::__ftl_borrows; };
 template <class R, class T> concept __ftl_span_rng =
     !__ftl_span_ar<remove_cvref_t<R>> && !is_array_v<remove_cvref_t<R>> && !requires { typename remove_cvref_t<R>::__ftl_dyn; }
     && requires(R& r) { std::end(r); } && __ftl_span_it<__ftl_span_bt<R>, T>
     && (requires(R& r) { r.size(); } || sized_sentinel_for<decltype(std::end(declval<R&>())), __ftl_span_bt<R>>)
-    && (is_lvalue_reference_v<R> || is_const_v<T> || requires { typename remove_cvref_t<R>::__ftl_borrows; });
+    && (is_lvalue_reference_v<R> || is_const_v<T> || __ranges_enable_borrowed_range<remove_cvref_t<R>>);
 template <class R> constexpr long __ftl_span_size(R& r) {
   if constexpr (requires { r.size(); }) return (long)r.size();
   else return (long)(std::end(r) - std::begin(r));

@@ -2244,7 +2244,6 @@ template <class I, class T> constexpr bool __ftl_out_it() {
 }
 template <class R, class T> concept __ranges_output_range = __ranges_range<R> && __ftl_out_it<decltype(begin(declval<R&>())), T>()
     && indirectly_writable<decltype(begin(declval<R&>())), T>;
-template <class T> inline constexpr bool __ranges_enable_borrowed_range = !is_const_v<T> && requires { typename T::__ftl_borrows; };
 template <class I, class S, __ranges_subrange_kind K> inline constexpr bool __ranges_enable_borrowed_range<__ranges_subrange<I, S, K>> = true;
 template <class I> inline constexpr bool __ranges_enable_borrowed_range<__range_view<I>> = true;
 template <class I, class P, class S> constexpr bool __ftl_tw_v<__take_while_view<I, P, S>> = true;
