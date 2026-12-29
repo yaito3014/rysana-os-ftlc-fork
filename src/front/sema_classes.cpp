@@ -4308,6 +4308,12 @@ void Parser::member_tail(Func* f, Vec<Var*>& params, bool listed) {
     }
     if (!holds) {
         ms.erase_value(f);
+        if (auto it = deleted_fns_.find(f->method); it != deleted_fns_.end()) std::erase(it->second, f);
+        if (deleted_convs_.erase(f)) {
+            MethodIndex* ix = method_index(f->cls->sd);
+            std::erase(ix->deleted_conversions, f);
+            std::erase(ix->conversions, f);
+        }
         if (!std::ranges::contains(f->cls->sd->unsat_names, f->method)) f->cls->sd->unsat_names.push_back(f->method);
     }
     if (!holds && interner().name(f->method).starts_with("operator")) unsat_ops_.push_back({f->cls->sd, f->method});
