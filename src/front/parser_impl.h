@@ -4974,6 +4974,7 @@ class Parser : TokenCursor, ParseState, SoftState {
         if (cxx() && args.size() == 1 && !args[0]->ty->is_class() && !rvalue(args[0])->ty->is_arith())
             fatal(loc, "no matching constructor for initialization of '{}' from '{}'", Types::display(vt),
                   Types::display(args[0]->ty));
+        if (cxx() && args.size() > 2) fatal(loc, "no matching constructor for initialization of '{}'", Types::display(vt));
         i64 esz = et->size ? et->size : 1;
         Expr* max_cur = int_lit(INT64_MAX - INT64_MAX / esz, long_type, loc);
         Expr* n = str_len_checked(cast(args[0], long_type), max_cur, "cannot create std::vector larger than max_size()", loc);
