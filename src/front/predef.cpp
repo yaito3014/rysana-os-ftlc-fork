@@ -71,6 +71,7 @@ static const Pair<const char*, long> cxx_feature_macros[] = {
     {"__cpp_sized_deallocation", 201309},
     {"__cpp_noexcept_function_type", 201510},
     {"__cpp_lib_ranges_zip", 202110}, {"__cpp_lib_ranges_to_container", 202202}, {"__cpp_lib_ranges_fold", 202207},
+    {"__cpp_lib_containers_ranges", 202202},
     {"__cpp_lib_ranges_chunk", 202202}, {"__cpp_lib_ranges_slide", 202202}, {"__cpp_lib_ranges_chunk_by", 202202},
     {"__cpp_lib_ranges_join_with", 202202}, {"__cpp_lib_ranges_repeat", 202207}, {"__cpp_lib_ranges_stride", 202207},
     {"__cpp_lib_ranges_cartesian_product", 202207}, {"__cpp_lib_ranges_enumerate", 202302},
