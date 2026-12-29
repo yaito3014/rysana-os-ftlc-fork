@@ -6191,16 +6191,31 @@ static bool trivial_copy(Type* t, Vec<const StructDef*>& open, SpecialMember wan
 static bool trivial_copy_parts(StructDef* sd, Vec<const StructDef*>& open, SpecialMember want = SpecialMember::None);
 static bool trivial_member_class(StructDef* sd, Vec<const StructDef*>& open, SpecialMember want);
 static thread_local bool tc_unsure = false;
+static bool template_moved(const StructDef* sd);
+static bool template_moved(Type* t) {
+    t = t->elem();
+    return t->is_struct() && t->sd && !t->is_owning() && template_moved(t->sd);
+}
+// A move of sd, or of a part of it, may run a constructor template: the copy constructor is deleted and there is no
+// move constructor.
+static bool template_moved(const StructDef* sd) {
+    if (u8 m = __atomic_load_n(&sd->tc_memo, __ATOMIC_RELAXED); m > 1) return m == 3;
+    if (sd->sm.del(SmCopyCtor) && !sd->sm.del(SmMoveCtor) && !has_kind(special_kinds(sd, false), SpecialMember::MoveCtor)
+        && any_of(sd->member_templates, [](const TemplateDef* td) { return td->is_ctor; }))
+        return true;
+    return any_of(sd->bases, [](const BaseSpec& b) { return template_moved(b.ty); })
+        || any_of(sd->fields, [](const Field& f) { return f.ty && template_moved(f.ty); });
+}
 static bool trivial_copy_class(StructDef* sd, Vec<const StructDef*>& open, SpecialMember want = SpecialMember::None) {
     if (want != SpecialMember::None) return trivial_member_class(sd, open, want);
-    if (u8 m = __atomic_load_n(&sd->tc_memo, __ATOMIC_RELAXED)) return m == 2;
+    if (u8 m = __atomic_load_n(&sd->tc_memo, __ATOMIC_RELAXED)) return m != 1;
     if (std::ranges::contains(open, sd)) return tc_unsure = true, false;
     bool outer = tc_unsure;
     tc_unsure = !sd->complete;
     bool r = !sd->polymorphic && none_of(sd->methods, [&](Func* m) {
         return !m->defaulted && !m->ineligible && special_member_kind(sd, m) != SpecialMember::None;
     }) && trivial_copy_parts(sd, open, want);
-    if (!tc_unsure) __atomic_store_n(&sd->tc_memo, u8(r ? 2 : 1), __ATOMIC_RELAXED);
+    if (!tc_unsure) __atomic_store_n(&sd->tc_memo, u8(!r ? 1 : template_moved(sd) ? 3 : 2), __ATOMIC_RELAXED);
     tc_unsure |= outer;
     return r;
 }
@@ -6242,7 +6257,7 @@ static bool trivial_copy(Type* t, Vec<const StructDef*>& open, SpecialMember wan
 }
 static bool trivial_copy(Type* t) {
     Vec<const StructDef*> open;
-    return trivial_copy(t, open);
+    return trivial_copy(t, open) && !template_moved(t);
 }
 static bool trivial_copy_parts(StructDef* sd, SpecialMember want = SpecialMember::None) {
     Vec<const StructDef*> open;
@@ -6250,6 +6265,11 @@ static bool trivial_copy_parts(StructDef* sd, SpecialMember want = SpecialMember
 }
 
 bool Parser::trivial_copy_type(Type* t) { return trivial_copy(t); }
+bool Parser::moved_by_template(Type* t) { return template_moved(t); }
+bool Parser::trivially_copyable_type(Type* t) {
+    Vec<const StructDef*> open;
+    return trivial_copy(t, open);
+}
 bool Parser::trivial_special_type(Type* t, int which) {
     Vec<const StructDef*> open;
     return trivial_copy(t, open, (SpecialMember)which);
@@ -6513,7 +6533,12 @@ bool Parser::special_deleted(Type* t, bool construct, bool move) {
     t = t->elem();
     if (!t->is_struct() || !t->sd || t->is_owning()) return false;
     StructDef* m = t->sd;
-    if (deleted_copy_member(m, construct, move)) return true;
+    if (deleted_copy_member(m, construct, move)) {
+        if (!construct || !move || !m->user_class || m->member_templates.empty()) return true;
+        Expr* from = lvalue_of(t);
+        from->xvalue = true;
+        return !member_template_takes(t, true, lvalue_of(t), from, true, false);
+    }
     u8 key = u8((construct ? 2 : 0) + (move ? 1 : 0));
     if (auto it = m->complete ? special_deleted_.find(m) : special_deleted_.end();
         it != special_deleted_.end() && (it->second >> (2 * key) & 1))
@@ -6640,7 +6665,7 @@ Expr* Parser::copy_into(Expr* dst, Expr* src, SrcLoc loc, bool construct, InitKi
     };
     bool del_xv = (mv || (!xv && !obj_const(src))) && cxx() && cls->is_struct() && cls->sd
         && !cls->sd->member_templates.empty()
-        && special_deleted(cls, construct, mv);
+        && (special_deleted(cls, construct, mv) || (construct && mv && deleted_copy_member(cls->sd, true, true)));
     if (cxx() && cls->is_struct() && cls->sd && (xv || xpart || !ms)
         && special_deleted(cls, construct, dmv) && (mv || !xpart || special_deleted(cls, construct, false))
         && (soft_depth > 0 || !by_parts())
@@ -6672,8 +6697,8 @@ Expr* Parser::copy_into(Expr* dst, Expr* src, SrcLoc loc, bool construct, InitKi
         return comma(cast(src, void_type), dst);
     bool resolve = construct && cxx() && cls->is_struct() && cls->sd->user_class && deleted_ctor_classes_.contains(cls->sd);
     bool src_c = obj_const(src);
-    if (cxx() && (!in_runtime() || (!construct && del_xv && mv)) && !part.src_const
-        && (!part.subobject || (!construct && del_xv && mv)) && cls->is_struct() && cls->sd->user_class
+    if (cxx() && (!in_runtime() || (del_xv && mv)) && !part.src_const
+        && (!part.subobject || (del_xv && mv)) && cls->is_struct() && cls->sd->user_class
         && !cls->sd->member_templates.empty() && (xv ? src_c || del_xv : !src_c && !is_rvalue(src))
         && none_of(cls->sd->member_templates, [](TemplateDef* td) { return td->runtime; })
         && none_of(cls->sd->methods, [&](Func* m) {
@@ -6687,7 +6712,8 @@ Expr* Parser::copy_into(Expr* dst, Expr* src, SrcLoc loc, bool construct, InitKi
            })) {
         Vec<Expr*> a{dst, src};
         if (Func* f = member_template_takes(cls, construct, dst, src, xv, src_c); f && !f->is_explicit)
-            return construct ? ctor_into(f, a, loc) : call_func(f, a, loc);
+            return !construct ? call_func(f, a, loc)
+                : part.subobject ? as_subobject(cls, ctor_into(f, a, loc)) : ctor_into(f, a, loc);
     }
     bool tm = construct && cxx() && cls->is_struct() && cls->sd->user_class && template_moves(cls);
     if (triv && !resolve && !tm) return bin(ExprKind::Assign, cls, dst, src);
@@ -7423,7 +7449,7 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
             bool simple_fields = true, variant = false;
             for (const Field& fd : cls->sd->fields)
                 simple_fields &= fd.ty->kind != TypeKind::Array && !fd.variant && !fd.bit_width, variant |= fd.variant;
-            if (src && !simple_fields
+            if (src && !simple_fields && !moved_by_template(cls)
                 && trivial_copy_parts(cls->sd, !variant              ? SpecialMember::None
                                                    : src->ty->rref ? SpecialMember::MoveCtor
                                                                    : SpecialMember::CopyCtor)) {

@@ -4832,6 +4832,8 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool holds_virtual_base(Type* t);
     bool lib_relocatable(const Type* t);
     bool template_moves(Type* t);
+    static bool moved_by_template(Type* t);
+    static bool trivially_copyable_type(Type* t);
     u32 sym_relocatable_ = 0, sym_member_swap_ = 0;
     struct HelperFn {
         Parser& p;

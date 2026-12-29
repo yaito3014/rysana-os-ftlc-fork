@@ -10740,7 +10740,7 @@ bool Parser::trait_value(StringView base, ListRef<Type*> ts) {
                     : base == "is_trivially_copy_assignable"    ? 3
                     : base == "is_trivially_move_assignable"    ? 4
                                                                 : 0;
-        bool copy_ok = (which ? trivial_special_type(x, which) : trivial_copy_type(x)) && x->kind != TypeKind::Func
+        bool copy_ok = (which ? trivial_special_type(x, which) : trivially_copyable_type(x)) && x->kind != TypeKind::Func
                        && x->kind != TypeKind::Void && t->kind != TypeKind::Ref;
         bool ctor = which == 1 || which == 2;
         if (base == "is_trivially_destructible")
@@ -10758,7 +10758,7 @@ bool Parser::trait_value(StringView base, ListRef<Type*> ts) {
         bool via = false;
         if (r && x->is_struct() && which == 1) r = !deleted_copy_in(x, true, &via) && !special_deleted(x, true, false);
         else if (r && x->is_struct() && which == 3) r = !deleted_copy_in(x, false, &via);
-        else if (r && x->is_struct() && which == 2) r = !x->sd->sm.del(SmMoveCtor);
+        else if (r && x->is_struct() && which == 2) r = !x->sd->sm.del(SmMoveCtor) && !moved_by_template(x);
         if (r && x->is_struct() && (which == 3 || which == 4))
             r = trait_value(which == 3 ? "is_copy_assignable" : "is_move_assignable", {t});
     } else if (base == "is_nothrow_destructible" || base == "is_destructible" || base == "is_standard_layout") {

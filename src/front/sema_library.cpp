@@ -1527,7 +1527,7 @@ bool Parser::reloc_runs_user_code(Type* t) {
     bool lib = lib_relocatable(t);
     bool user_dtor = !lib && full_dtor(t) && !t->sd->dtor->implicit
         && (!t->sd->dtor->defaulted || t->sd->dtor->req_pos);
-    if (!lib && template_moves(t)) return true;
+    if (!lib && (template_moves(t) || moved_by_template(t))) return true;
     if (trivial_copy_type(t) && !user_dtor) return false;
     auto user_ops = [&] {
         bool written = false;
