@@ -2202,6 +2202,7 @@ Vec<Expr*> Parser::parse_args() {
             if (!(ell && expand_pack(args))) args.push_back(is(Tok::LBrace) && cxx() ? initializer() : assignment());
         } while (accept(Tok::Comma));
         expect(Tok::RParen);
+        for (const Expr* a : args) require_member_call(a);
     }
     no_gt_ = sv_gt;
     qualified_call_ = sv_q;

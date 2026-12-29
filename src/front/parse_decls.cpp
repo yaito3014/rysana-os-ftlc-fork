@@ -915,6 +915,7 @@ DeclSpec Parser::decl_spec_impl(Type* base, bool is_const) {
                         Override uneval(decltype_depth_, decltype_depth_ + 1);
                         Expr* e = expression();
                         no_odr_use_fn_ = sv_op;
+                        require_member_call(e);
                         if (!cxx() && n != "typeof_unqual" && c_const_obj(e)) ds.is_const = ds.const_kw = true;
                         base = !cxx() && n == "typeof_unqual" ? unqualified_type(e->ty, false) : e->ty;
                         if (e->kind == ExprKind::FuncRef && e->fn && base->kind == TypeKind::Func)
@@ -1184,6 +1185,7 @@ Expr* e = expression();
                     fn_ = sv_fn;
                     if (temps_.size() > tmark) temps_.resize(tmark);
                     expect(Tok::RParen);
+                    require_member_call(e);
                     if (sfinae_ && !in_runtime() && overload_set_value(e)) sfinae_fails();
                     if (e->kind == ExprKind::Comma && e->b->kind == ExprKind::Var && (e->b->var->tls_dyn || e->b->var->tls_undef))
                         e = e->b;

@@ -1381,6 +1381,7 @@ int Parser::synth_cat(Type* e, SrcLoc loc, int depth) {
         SrcLoc loc = peek().loc();
         pos_ += 2;
         e = finish_member_ptr(e, unary(), via_ptr, loc);
+        require_member_call(e, is(Tok::RParen));
     }
     return e;
 }
@@ -1602,6 +1603,7 @@ Expr* Parser::unary_full() {
                 Expr* x = expression();
                 --decltype_depth_;
                 expect(Tok::RParen);
+                require_member_call(x);
                 return finish_noexcept(x, {loc, mark, nn});
             }
             break;
@@ -2567,7 +2569,7 @@ Expr* Parser::finish_member_ptr(Expr* e, Expr* pm, bool via_ptr, SrcLoc loc) {
 
 Expr* Parser::finish_call(Expr* e, Vec<Expr*> args, const CallSyntax& syntax) {
     SrcLoc loc = syntax.loc;
-    if (e->ty->kind == TypeKind::Void && e->ty->mem_of && e->kind == ExprKind::Comma) {
+    if (pending_member_call(e)) {
         Expr *obj = e->a, *pmf = e->b, *pre = nullptr;
         bool fx_obj = has_effects(obj), fx_pmf = has_effects(pmf);
         if (cxx() && (fx_obj || fx_pmf)
@@ -3892,6 +3894,7 @@ Expr* Parser::paren_primary(SrcLoc loc) {
     Override gt(no_gt_, false);
     Expr* e = expression();
     expect(Tok::RParen);
+    require_member_call(e, is(Tok::LParen) || is(Tok::RParen));
     return e;
 }
 
@@ -4412,6 +4415,7 @@ Expr* Parser::primary_full() {
             x = expression();
         }
         expect(Tok::RParen);
+        require_member_call(x);
 
         if (t->is_class() && t->sd->polymorphic) {
             if (x->kind == ExprKind::Deref && x->a->ty->kind == TypeKind::Ptr
@@ -5009,6 +5013,7 @@ Expr* Parser::primary_full() {
         Expr* v = expression();
         no_gt_ = sv_gt;
         expect(Tok::RParen);
+        require_member_call(v);
         Expr* r = finish_named_cast(name, ty, v, loc);
         if (ty->kind == TypeKind::Ref && ty->rref && ty->base->kind != TypeKind::Func) r->xvalue = true;
         return r;

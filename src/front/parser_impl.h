@@ -5277,6 +5277,13 @@ class Parser : TokenCursor, ParseState, SoftState {
     Expr* postfix_full(Expr* e);
     Expr* finish_subscript(Vec<Expr*>& ops, SrcLoc loc);
     Expr* finish_subscript(Expr* e, Expr* i, SrcLoc loc);
+    static bool pending_member_call(const Expr* e) {
+        return e->ty->kind == TypeKind::Void && e->ty->mem_of && e->kind == ExprKind::Comma;
+    }
+    void require_member_call(const Expr* e, bool called = false) {
+        if (!called && pending_member_call(e)) [[unlikely]]
+            fatal(e->loc, "a pointer to member function can only be used in a call");
+    }
     Expr* finish_member_ptr(Expr* e, Expr* pm, bool via_ptr, SrcLoc loc);
     struct CallSyntax {
         SrcLoc loc;
