@@ -2,4 +2,4 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
-inline constexpr const char* ftlc_public_version = "0.5.5";
+inline constexpr const char* ftlc_public_version = "0.5.5+fork.1";
